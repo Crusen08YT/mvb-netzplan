@@ -1,0 +1,128 @@
+/* Hauptseite des inoffiziellen Netzplans: Layout. Farben und Grundbausteine stehen in theme.css. */
+
+/* Kopf */
+.site-head { background: var(--brand); color: var(--brand-ink); padding: 14px max(4vw, 16px) }
+.head-row { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; max-width: 1240px; margin: auto }
+.site-head h1 { margin: 0 }
+.head-tools { display: flex; gap: 10px; align-items: center; flex: 1 1 340px; justify-content: flex-end }
+.search { position: relative; flex: 1 1 260px; max-width: 420px }
+.search .menu { max-height: 320px }
+.menu { color: var(--ink) }
+.menu li small { margin-left: 6px }
+
+/* Reiter */
+.tabs-wrap { padding: 0 max(4vw, 16px); max-width: calc(1240px + 2 * max(4vw, 16px)); margin: auto }
+
+/* Inhalt */
+main { max-width: 1240px; margin: auto; padding: 20px max(4vw, 16px) 8px }
+.view[hidden] { display: none }
+.view > h2 { border-bottom: 2px solid var(--ink); padding-bottom: 6px }
+.note { font-size: 13px; color: var(--ink-2) }
+.group-title { margin-top: 24px }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 }
+a.badge { text-decoration: none }
+.print-only { display: none }
+.err { color: var(--late) }
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 14px 0 }
+.controls .field { min-width: 180px }
+.controls .field.grow { flex: 1 1 320px }
+.controls .select .menu { min-width: 100% ; width: max-content; max-width: min(92vw, 560px) }
+td a, .line-row { color: inherit }
+td a:hover { color: var(--brand) }
+.dep td:first-child small { color: var(--ink-2) }
+.takt { max-width: 480px; margin: 12px 0 }
+
+/* Linienliste */
+.line-list { border-top: 1px solid var(--line) }
+.line-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; min-height: 48px; padding: 6px 8px;
+  border-bottom: 1px solid var(--line); text-decoration: none }
+.line-row:hover { background: var(--panel) }
+.line-row small { color: var(--ink-2) }
+.line-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+
+/* Plan: bleibt auch im Dunkelmodus auf weißem Grund (wie Papier) */
+.plan-layout { display: flex; gap: 16px; align-items: stretch; margin-top: 8px }
+.plan-box { position: relative; flex: 1 1 auto; height: clamp(420px, 76vh, 1100px); overflow: hidden; background: #fff; color: #14201b;
+  border: 1px solid var(--line); border-radius: var(--radius); touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none }
+.plan-box.dragging { cursor: grabbing }
+.plan-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
+.plan-stage svg { display: block; background: #fff }
+.plan-stage .station-poly, .plan-stage .station-label { cursor: pointer }
+.plan-msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; background: #fff; color: #4c5b55 }
+.plan-msg[hidden] { display: none }
+.plan-ctl { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px }
+.plan-ctl .btn { background: #fff; color: #14201b; border-color: #b7c5bf; min-width: 44px; justify-content: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .18) }
+.plan-ctl .btn:hover { background: #e7eeeb }
+.plan-panel { flex: 0 0 340px; align-self: flex-start; max-height: 76vh; overflow: auto }
+.plan-panel[hidden] { display: none }
+.panel-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 8px }
+.panel-head h3 { margin: 6px 0 0 }
+.plan-panel table { font-size: 14px }
+.plan-panel th, .plan-panel td { padding: 6px 6px }
+
+/* Linienfahrplan */
+.grid-tt table { width: max-content; min-width: 100% }
+.screen-only { display: block }
+
+/* Fuß */
+.foot { max-width: 1240px; margin: 24px auto 0; padding: 12px max(4vw, 16px) 28px; font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--line) }
+.foot p { margin: 4px 0 }
+
+/* Karte */
+#map { height: min(70vh, 720px); min-height: 360px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel) }
+.basemap { filter: grayscale(1) contrast(.85) opacity(.55) }
+#map.dark .basemap { filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(.75) contrast(.9) opacity(.6) }
+
+/* Schmale Bildschirme: alles untereinander */
+@media (max-width: 600px) {
+  .head-row { flex-direction: column; align-items: stretch }
+  /* Spaltenrichtung: flex-basis wirkt hier als Hoehe, daher fest auf auto */
+  .head-tools { flex: 0 0 auto; justify-content: stretch }
+  .search { max-width: none; flex: 1 1 auto }
+  .head-tools .btn { flex: none; justify-content: center }
+  .plan-layout { flex-direction: column }
+  .plan-box { height: 70vh; min-height: 360px }
+  .plan-panel { flex: 0 0 auto; width: 100%; max-height: none; align-self: stretch }
+  .controls { flex-direction: column; align-items: stretch }
+  .controls .field, .controls .field.grow { min-width: 0; width: 100%; flex: 0 0 auto }
+  .controls .select .menu { width: 100%; max-width: none }
+  .line-row { grid-template-columns: 56px 1fr }
+  .line-row .line-span { grid-column: 2 }
+  .takt { max-width: none }
+  .badge { min-height: 26px }
+  .chips .badge { min-height: 44px; min-width: 44px }
+  .tabs button { flex: 0 0 auto }
+}
+
+/* Druck */
+@page { size: A4 portrait; margin: 12mm }
+@page plan { size: A3 portrait; margin: 8mm }
+@media print {
+  .print-only { display: block }
+  .screen-only { display: none !important }
+  .site-head, .tabs-wrap, .controls, .plan-ctl, .plan-panel, .chips.no-print { display: none !important }
+  body { font-size: 10pt; background: #fff; color: #000 }
+  main { padding: 0; max-width: none }
+  .foot { margin: 6px 0 0; padding: 4px 0 0; font-size: 7pt; color: #333 }
+  thead { display: table-header-group }
+  tr { break-inside: avoid }
+
+  /* A3 hoch (der automatisch gesetzte Plan ist hochformatig): ohne Transform eingepasst */
+  html.print-plan .view:not([hidden]) { page: plan }
+  html.print-plan .view > h2, html.print-plan .view > .note { display: none }
+  html.print-plan .plan-layout { display: block; margin: 0 }
+  html.print-plan .plan-box { height: auto; overflow: visible; border: 0; border-radius: 0; cursor: auto }
+  html.print-plan .plan-stage { position: static; transform: none !important; width: auto !important; height: auto !important }
+  html.print-plan .plan-stage svg { height: 372mm; width: auto; max-width: 100%; margin: 0 auto }
+  html.print-plan .plan-msg[hidden] { display: none }
+  html.print-plan .print-caption { font-size: 8pt; margin: 2mm 0 0; text-align: center }
+
+  /* A4 hoch: Tabellen ohne Scrollbegrenzung, Kopf je Seite wiederholt */
+  html.print-a4 .scroll, html.print-a4 .grid-tt { overflow: visible; max-height: none }
+  html.print-a4 .tt-chunk { break-inside: avoid; margin-bottom: 8mm }
+  html.print-a4 .tt-chunk table { width: 100%; font-size: 8pt }
+  html.print-a4 .tt-chunk th, html.print-a4 .tt-chunk td { padding: 2px 3px; position: static }
+  html.print-a4 .tt-chunk td:first-child { white-space: nowrap }
+  a { color: inherit; text-decoration: none }
+  #map { height: 170mm }
+}

@@ -1,0 +1,92 @@
+# Baut den Netzplan taeglich aus aktuellen Fahrplandaten neu und veroeffentlicht ihn auf GitHub Pages.
+name: Netzplan bauen
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # taeglich 03:17 UTC; ungerade Minute, weil zur vollen Stunde viele Laeufe warten
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # cache/osm.json zurueckschreiben, wenn Overpass neue Linienverlaeufe geliefert hat
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  LOOM_COMMIT: 1e4757838104d1e4d22186c9b77d5fc4b98681a0   # gepinnt; neuer Stand nur nach Pruefung
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: LOOM aus dem Zwischenspeicher
+        id: loom-cache
+        uses: actions/cache@v4
+        with:
+          path: loom-bin
+          key: loom-${{ env.LOOM_COMMIT }}-ubuntu-24.04
+
+      - name: LOOM bauen
+        if: steps.loom-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake build-essential libzip-dev
+          git clone -q --recurse-submodules https://github.com/ad-freiburg/loom.git loom-src
+          git -C loom-src checkout -q "$LOOM_COMMIT"
+          git -C loom-src submodule update -q --init --recursive
+          cmake -S loom-src -B loom-src/build -DCMAKE_BUILD_TYPE=Release
+          make -C loom-src/build -j"$(nproc)" gtfs2graph topo loom octi transitmap
+          mkdir -p loom-bin
+          cp loom-src/build/{gtfs2graph,topo,loom,octi,transitmap} loom-bin/
+
+      - name: libzip fuer LOOM (Laufzeit)
+        if: steps.loom-cache.outputs.cache-hit == 'true'
+        run: sudo apt-get install -y -q libzip4t64 || sudo apt-get install -y -q libzip4
+
+      - name: Daten und Plaene bauen
+        run: python3 scripts/build.py --loom loom-bin
+
+      - name: Pruefen, dass die Plaene entstanden sind
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          m = json.load(open("site/data/meta.json"))
+          print("Version", m["version"], "Plaene", m["plans"], "Zaehlung", m["counts"])
+          if not all(m["plans"].values()) or m["counts"]["lines"] < 20:
+              sys.exit("Bau unvollstaendig: Plan fehlt oder zu wenige Linien")
+          EOF
+
+      - name: Neue Linienverlaeufe sichern
+        run: |
+          if ! git diff --quiet -- cache/osm.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add cache/osm.json
+            git commit -m "Linienverlaeufe aus OpenStreetMap aktualisiert"
+            git push
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

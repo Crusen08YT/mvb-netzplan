@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stilmuster – Netzplan Magdeburg</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Inter+Tight:wght@700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+  header { background: var(--brand); color: var(--brand-ink); padding: 20px max(4vw, 16px) }
+  header h1 { margin: 0 }
+  main { padding: 24px max(4vw, 16px); display: grid; gap: 28px; max-width: 1240px; margin: auto }
+  section > h2 { border-bottom: 2px solid var(--ink); padding-bottom: 6px }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 20px }
+  #map { height: 420px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel) }
+  /* Grundkarte abgeschwaecht, damit die Linien vorn stehen; dunkel: umgekehrt */
+  .basemap { filter: grayscale(1) contrast(.85) opacity(.55) }
+  #map.dark .basemap { filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(.75) contrast(.9) opacity(.6) }
+  .note { font-size: 13px; color: var(--ink-2) }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stilmuster: Netzplan Magdeburg</h1>
+  <div>Bausteine mit echten Daten · zum Festlegen von Farben, Abständen, Schrift</div>
+</header>
+<main>
+  <section class="no-print">
+    <h2>Ansicht testen</h2>
+    <div class="row">
+      <button class="btn" data-th="">System</button>
+      <button class="btn" data-th="light">Hell</button>
+      <button class="btn" data-th="dark">Dunkel</button>
+      <span class="note">Nur im Muster; die fertige Seite folgt dem System.</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Knöpfe, Eingabe, Auswahl, Reiter</h2>
+    <div class="row">
+      <button class="btn primary">Drucken</button>
+      <button class="btn">Alle Linien</button>
+      <button class="btn" disabled>Deaktiviert</button>
+    </div>
+    <div class="cols" style="margin-top:16px">
+      <label class="field">Haltestelle suchen
+        <input class="input" placeholder="z. B. Alter Markt" value="Alt">
+      </label>
+      <label class="field">Mit Fehlermeldung
+        <input class="input" aria-invalid="true" value="Xyz">
+        <span class="err">Keine Haltestelle mit diesem Namen.</span>
+      </label>
+      <div class="field">Fahrplantag
+        <div class="select" id="sel-day">
+          <button class="btn" aria-haspopup="listbox" aria-expanded="false"></button>
+          <ul class="menu" role="listbox" hidden></ul>
+        </div>
+      </div>
+      <div class="field">Haltestelle (aufgeklappt, länger als der Platz)
+        <div class="select" id="sel-stop">
+          <button class="btn" aria-haspopup="listbox" aria-expanded="true"></button>
+          <ul class="menu" role="listbox"></ul>
+        </div>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" style="margin-top:260px">
+      <button role="tab" aria-selected="true">Netzplan</button>
+      <button role="tab" aria-selected="false">Linien</button>
+      <button role="tab" aria-selected="false">Abfahrten</button>
+      <button role="tab" aria-selected="false">Drucken</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Linienkennungen</h2>
+    <p class="note">Straßenbahn eckig, Bus rund, Nacht mit gelbem Rand. Anklicken blendet aus.</p>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section>
+    <h2>Karte</h2>
+    <p class="note">Straßenbahn dick, Bus dünn, Nachtlinien gestrichelt. Linie anklicken hebt sie hervor.</p>
+    <div id="map"></div>
+  </section>
+
+  <section class="cols">
+    <div class="card">
+      <h3 id="tt-title">Takt</h3>
+      <div class="scroll"><table id="takt"></table></div>
+    </div>
+    <div class="card">
+      <h3 id="dep-title">Abfahrten</h3>
+      <table id="dep"></table>
+      <p class="note">Spalte „Echtzeit“ hier mit Beispielwerten; echte Werte kommen später vom Worker.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Linienfahrplan (scrollt in beide Richtungen)</h2>
+    <div class="scroll grid-tt"><table id="grid"></table></div>
+  </section>
+  <p class="note" id="foot"></p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="assets/lines.js"></script>
+<script>
+{
+  const $ = (s) => document.querySelector(s);
+  const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
+  const ymd = (d) => d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+
+  document.querySelectorAll("[data-th]").forEach((b) => b.onclick = () => {
+    if (b.dataset.th) document.documentElement.dataset.theme = b.dataset.th; else delete document.documentElement.dataset.theme;
+    setTiles();
+  });
+
+  function makeSelect(root, items, selected, onPick) {
+    const btn = root.querySelector("button"), menu = root.querySelector(".menu");
+    menu.innerHTML = items.map((it, i) =>
+      `<li role="option" data-i="${i}" aria-selected="${i === selected}" ${it.disabled ? 'aria-disabled="true"' : ""}>${esc(it.label)}</li>`).join("");
+    btn.textContent = items[selected].label;
+    btn.onclick = () => { menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", !menu.hidden); };
+    menu.onclick = (e) => {
+      const li = e.target.closest("li"); if (!li || li.getAttribute("aria-disabled")) return;
+      menu.querySelectorAll("li").forEach((x) => x.setAttribute("aria-selected", x === li));
+      btn.textContent = li.textContent; menu.hidden = true; btn.setAttribute("aria-expanded", false);
+      onPick && onPick(+li.dataset.i);
+    };
+    return menu;
+  }
+
+  let map, tiles;
+  function setTiles() {
+    if (!map) return;
+    const th = document.documentElement.dataset.theme;
+    const dark = th ? th === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    if (!tiles) tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19,
+      className: "basemap" }).addTo(map);
+    document.getElementById("map").classList.toggle("dark", dark);
+  }
+
+  Promise.all(["meta", "lines", "stations", "ways", "services"].map((n) => get(`data/${n}.json`))).then(([meta, lines, stations, ways, services]) => {
+    const today = ymd(new Date());
+    const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+    const byId = Object.fromEntries(lines.map((l) => [l.id, l]));
+
+    // Auswahlmenues
+    const wd = new Date().toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit" });
+    makeSelect($("#sel-day"), [{ label: `Heute (${wd})` }, { label: "Montag–Freitag" }, { label: "Samstag" },
+      { label: "Sonntag / Feiertag" }, { label: "Ferienfahrplan (nicht im Datensatz)", disabled: true }], 0);
+    const st = Object.entries(stations).sort((a, b) => a[1].n.localeCompare(b[1].n, "de"));
+    const amIdx = st.findIndex(([, v]) => v.n === "Alter Markt");
+    const menu = makeSelect($("#sel-stop"), st.map(([, v]) => ({ label: v.n })), amIdx);
+    const kb = menu.children[amIdx + 1]; kb.classList.add("kb");
+    menu.scrollTop = kb.offsetTop - 60;
+
+    // Kennungen
+    $("#chips").innerHTML = lines.map((l) => badge(l, "button", `data-l="${esc(l.id)}" title="Linie ${esc(l.id)}"`)).join("");
+
+    // Karte
+    map = L.map("map", { zoomSnap: 0.5 }).setView([52.125, 11.63], 12);
+    setTiles();
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", setTiles);
+    const layers = {};
+    const order = [...lines].sort((a, b) => (a.modes.includes("tram") - b.modes.includes("tram")));
+    for (const l of order) {
+      const tram = l.modes.includes("tram") && !l.night;
+      const style = { color: lineColor(l), weight: tram ? 5 : 3, opacity: .9, dashArray: l.night ? "6 6" : null };
+      let geo = l.ways.map((w) => ways[w]).filter(Boolean);
+      if (!geo.length && l.patterns[0]) geo = [l.patterns[0].stops.map((s) => stations[s]).filter(Boolean).map((s) => [s.lat, s.lon])];
+      layers[l.id] = L.polyline(geo, style).addTo(map).bindTooltip(`Linie ${l.id}`, { sticky: true });
+      layers[l.id].on("click", () => highlight(l.id));
+    }
+    let hl = null;
+    function highlight(id) {
+      hl = hl === id ? null : id;
+      for (const [k, ly] of Object.entries(layers)) ly.setStyle({ opacity: !hl || k === hl ? .9 : .12 });
+      if (hl) layers[hl].bringToFront();
+    }
+    $("#chips").onclick = (e) => {
+      const b = e.target.closest("[data-l]"); if (!b) return;
+      b.classList.toggle("off");
+      const ly = layers[b.dataset.l];
+      b.classList.contains("off") ? ly.remove() : ly.addTo(map);
+    };
+    for (const s of Object.values(stations)) {
+      L.circleMarker([s.lat, s.lon], { radius: 3, color: "#14201b", weight: 1, fillColor: "#fff", fillOpacity: 1 })
+        .bindTooltip(esc(s.n)).addTo(map);
+    }
+
+    // Takt Linie 4
+    const l4 = byId["4"];
+    $("#tt-title").innerHTML = `${badge(l4)} Takt in Minuten`;
+    const dayNames = { wk: "Mo–Fr", sa: "Sa", su: "So" };
+    const days = ["wk", "sa", "su"].filter((k) => l4.headway[k]);
+    const fmt = (v) => v == null ? "–" : (v > 30 ? "ca. " + v : v);
+    $("#takt").innerHTML = `<thead><tr><th>Zeit</th>${days.map((k) => `<th class="r">${dayNames[k]}</th>`).join("")}</tr></thead><tbody>` +
+      meta.bands.map(([b, label]) => `<tr><td class="num">${label}</td>${days.map((k) => `<td class="r num">${fmt(l4.headway[k][b])}</td>`).join("")}</tr>`).join("") +
+      `<tr><td>Betrieb</td>${days.map((k) => `<td class="r num">${hhmm(l4.span[k][0])}–<br>${hhmm(l4.span[k][1])}</td>`).join("")}</tr></tbody>`;
+
+    // Abfahrten Alter Markt
+    const amKey = st[amIdx][0];
+    get(`data/dep/${amKey}.json`).then((rows) => {
+      const next = rows.filter((r) => (services[r[3]] || []).includes(today) && r[0] >= nowMin).slice(0, 10);
+      const sample = [0, 2, 0, 5, 1, 0, 0, 3, 0, 0];
+      $("#dep-title").textContent = `Abfahrten ${stations[amKey].n}`;
+      $("#dep").innerHTML = `<thead><tr><th>Plan</th><th>Linie</th><th>Ziel</th><th class="r">Echtzeit</th></tr></thead><tbody>` +
+        (next.length ? next.map((r, i) => `<tr class="${i === 0 ? "now" : ""}"><td class="num">${hhmm(r[0])}</td><td>${badge(byId[r[1]])}</td><td>${esc(r[2])}</td>` +
+          `<td class="r num ${sample[i] > 2 ? "late" : "ontime"}">${sample[i] ? "+" + sample[i] : "pünktlich"}</td></tr>`).join("")
+          : `<tr><td colspan="4">Heute keine Abfahrten mehr.</td></tr>`) + "</tbody>";
+    });
+
+    // Linienfahrplan Linie 4, Hauptrichtung, heutige Fahrten
+    get("data/line/4.json").then((lf) => {
+      const trips = lf.trips.filter((t) => t[2] === 0 && (services[t[1]] || []).includes(today));
+      const pat = lf.patterns[0];
+      $("#grid").innerHTML = `<thead><tr><th>Linie 4 → ${esc(lf.heads[0])}</th>${trips.map((t) => `<th class="num">${hhmm(t[3][0])}</th>`).join("")}</tr></thead><tbody>` +
+        pat.map((s, i) => `<tr><td>${esc(stations[s] ? stations[s].n : s)}</td>${trips.map((t) => `<td>${hhmm(t[3][i])}</td>`).join("")}</tr>`).join("") + "</tbody>";
+    });
+
+    $("#foot").textContent = `Daten: Fahrplan gtfs.de/DELFI (${meta.valid ? meta.valid.join("–") : "?"}), Linienverläufe OpenStreetMap. Gebaut ${meta.built}. ` +
+      `${meta.counts.lines} Linien, ${meta.counts.stations} Haltestellen.`;
+  }).catch((e) => { document.querySelector("main").insertAdjacentHTML("afterbegin", `<p class="err">Daten nicht geladen: ${esc(e.message)}</p>`); });
+}
+</script>
+</body>
+</html>

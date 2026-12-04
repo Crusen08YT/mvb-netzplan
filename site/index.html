@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netzplan Magdeburg (inoffiziell)</title>
+<meta name="description" content="Inoffizieller Netzplan, Abfahrten und Linienfahrpläne der Magdeburger Verkehrsbetriebe (MVB). Keine offizielle Seite.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Inter+Tight:wght@700&family=Ubuntu+Condensed&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<header class="site-head no-print">
+  <div class="head-row">
+    <h1>Netzplan Magdeburg (inoffiziell)</h1>
+    <div class="head-tools">
+      <div class="search select">
+        <input id="search" class="input" type="search" role="combobox" aria-label="Haltestelle suchen"
+               aria-autocomplete="list" aria-expanded="false" aria-controls="search-menu"
+               placeholder="Haltestelle suchen …" autocomplete="off" spellcheck="false">
+        <ul id="search-menu" class="menu" role="listbox" hidden></ul>
+      </div>
+      <button type="button" class="btn" id="print-btn">Drucken</button>
+    </div>
+  </div>
+</header>
+
+<nav class="tabs-wrap no-print" aria-label="Ansichten">
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="plan" aria-selected="false">Netzplan</button>
+    <button type="button" role="tab" data-tab="nachtplan" aria-selected="false">Nachtplan</button>
+    <button type="button" role="tab" data-tab="linien" aria-selected="false">Linien</button>
+    <button type="button" role="tab" data-tab="karte" aria-selected="false">Karte</button>
+  </div>
+</nav>
+
+<main id="main">
+  <noscript><p class="err">Diese Seite braucht JavaScript.</p></noscript>
+  <section id="v-state" class="view"><p>Daten werden geladen…</p></section>
+  <section id="v-plan" class="view" hidden></section>
+  <section id="v-nachtplan" class="view" hidden></section>
+  <section id="v-linien" class="view" hidden></section>
+  <section id="v-linie" class="view" hidden></section>
+  <section id="v-halt" class="view" hidden></section>
+  <section id="v-karte" class="view" hidden>
+    <h2>Karte</h2>
+    <p class="note no-print">Straßenbahn dick, Bus dünn, Nachtlinien gestrichelt. Linie anklicken hebt sie hervor, Linienknöpfe blenden aus.</p>
+    <div class="chips no-print" id="chips"></div>
+    <p class="err" id="map-msg" hidden></p>
+    <div id="map"></div>
+  </section>
+</main>
+
+<footer class="foot" id="foot"></footer>
+
+<script src="assets/lines.js"></script>
+<script src="assets/plan.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
