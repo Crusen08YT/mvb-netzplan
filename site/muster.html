@@ -8,9 +8,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Inter+Tight:wght@700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="assets/theme.css">
+<link rel="stylesheet" href="assets/aushang.css">
 <style>
-  header { background: var(--brand); color: var(--brand-ink); padding: 20px max(4vw, 16px) }
-  header h1 { margin: 0 }
+  body > header { background: var(--brand); color: var(--brand-ink); padding: 20px max(4vw, 16px) }
+  body > header h1 { margin: 0 }
   main { padding: 24px max(4vw, 16px); display: grid; gap: 28px; max-width: 1240px; margin: auto }
   section > h2 { border-bottom: 2px solid var(--ink); padding-bottom: 6px }
   .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end }
@@ -76,6 +77,18 @@
   </section>
 
   <section>
+    <h2>Aushangfahrplan (neu)</h2>
+    <p class="note">Echte Abfahrten aus dem aktuellen Datensatz. Stunden stehen in Zeilen, Minuten je Verkehrstag. Links sind die Folgehalte mit der Fahrzeit in Minuten aufgeführt. Ein Buchstabe an der Minute bedeutet ein abweichendes Ziel. Beim Drucken passt ein Aushang auf eine A4-Seite.</p>
+    <div class="row no-print" style="margin-bottom:12px">
+      <button class="btn" data-ah="2">Tram 2, Alter Markt</button>
+      <button class="btn" data-ah="N8">Nacht N8, Alter Markt</button>
+      <button class="btn" data-ah="bus">Bus, Alter Markt</button>
+      <button class="btn primary" onclick="print()">Druckvorschau</button>
+    </div>
+    <div id="aushang"></div>
+  </section>
+
+  <section>
     <h2>Linienkennungen</h2>
     <p class="note">Straßenbahn eckig, Bus rund, Nacht mit gelbem Rand. Anklicken blendet aus.</p>
     <div class="chips" id="chips"></div>
@@ -108,6 +121,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="assets/lines.js"></script>
+<script src="assets/aushang.js"></script>
 <script>
 {
   const $ = (s) => document.querySelector(s);
@@ -159,6 +173,23 @@
     const menu = makeSelect($("#sel-stop"), st.map(([, v]) => ({ label: v.n })), amIdx);
     const kb = menu.children[amIdx + 1]; kb.classList.add("kb");
     menu.scrollTop = kb.offsetTop - 60;
+
+    const amKey0 = st[amIdx][0];
+
+    // Aushang: Tram 2, N8 und eine Buslinie (mittlere Haltestelle ihres Hauptmusters)
+    const busLine = byId["73"] || lines.find((l) => !l.modes.includes("tram") && !l.night);
+    const busStop = busLine.patterns[0].stops[Math.floor(busLine.patterns[0].stops.length / 2)];
+    const cases = { "2": ["2", amKey0], "N8": ["N8", amKey0], bus: [busLine.id, busStop] };
+    const showAh = (k) => {
+      const [lid, key] = cases[k];
+      get(`data/line/${lid}.json`).then((lf) => {
+        const dirs = Aushang.build(lf, key, services, meta.ref_dates, byId[lid].night);
+        const valid = "Stichtage " + Object.values(meta.ref_dates).map((d) => d.slice(6, 8) + "." + d.slice(4, 6) + ".").join(", ");
+        $("#aushang").innerHTML = dirs.map((d) => Aushang.html(byId[lid], key, d, stations, { valid, stopHref: () => "#" })).join("<br>");
+      });
+    };
+    document.querySelectorAll("[data-ah]").forEach((b) => b.onclick = () => showAh(b.dataset.ah));
+    showAh("2");
 
     // Kennungen
     $("#chips").innerHTML = lines.map((l) => badge(l, "button", `data-l="${esc(l.id)}" title="Linie ${esc(l.id)}"`)).join("");

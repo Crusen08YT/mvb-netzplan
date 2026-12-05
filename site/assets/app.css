@@ -53,6 +53,12 @@ td a:hover { color: var(--brand) }
 .plan-ctl { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px }
 .plan-ctl .btn { background: #fff; color: #14201b; border-color: #b7c5bf; min-width: 44px; justify-content: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .18) }
 .plan-ctl .btn:hover { background: #e7eeeb }
+.plan-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px }
+.plan-legend .badge[aria-pressed=true] { outline: 3px solid var(--focus); outline-offset: 2px }
+.plan-print-ctl { margin-top: 12px; align-items: end }
+.plan-print-ctl .note { margin: 0 0 10px }
+.plan-stage svg.has-hl polyline { opacity: .12 }
+.plan-stage svg.has-hl polyline.hl { opacity: 1 }
 .plan-panel { flex: 0 0 340px; align-self: flex-start; max-height: 76vh; overflow: auto }
 .plan-panel[hidden] { display: none }
 .panel-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 8px }
@@ -96,7 +102,8 @@ td a:hover { color: var(--brand) }
 
 /* Druck */
 @page { size: A4 portrait; margin: 12mm }
-@page plan { size: A3 portrait; margin: 8mm }
+@page plan-port { size: A3 portrait; margin: 8mm }
+@page plan-land { size: A3 landscape; margin: 8mm }
 @media print {
   .print-only { display: block }
   .screen-only { display: none !important }
@@ -107,15 +114,15 @@ td a:hover { color: var(--brand) }
   thead { display: table-header-group }
   tr { break-inside: avoid }
 
-  /* A3 hoch (der automatisch gesetzte Plan ist hochformatig): ohne Transform eingepasst */
-  html.print-plan .view:not([hidden]) { page: plan }
-  html.print-plan .view > h2, html.print-plan .view > .note { display: none }
-  html.print-plan .plan-layout { display: block; margin: 0 }
-  html.print-plan .plan-box { height: auto; overflow: visible; border: 0; border-radius: 0; cursor: auto }
-  html.print-plan .plan-stage { position: static; transform: none !important; width: auto !important; height: auto !important }
-  html.print-plan .plan-stage svg { height: 372mm; width: auto; max-width: 100%; margin: 0 auto }
-  html.print-plan .plan-msg[hidden] { display: none }
-  html.print-plan .print-caption { font-size: 8pt; margin: 2mm 0 0; text-align: center }
+  /* Plan: Kopien des SVG je Druckseite (assets/app.js preparePrint), A3 hoch oder quer */
+  html.print-plan .view > h2, html.print-plan .view > .note, html.print-plan .plan-layout { display: none }
+  html.print-plan .plan-page { break-after: page; display: flex; flex-direction: column }
+  html.print-plan .plan-page:last-child { break-after: auto }
+  html.print-plan .plan-page.port { page: plan-port; height: 400mm }
+  html.print-plan .plan-page.land { page: plan-land; height: 276mm }
+  html.print-plan .plan-page svg { flex: 1 1 auto; min-height: 0; width: 100%; background: #fff }
+  html.print-plan .print-caption { flex: none; font-size: 8pt; margin: 2mm 0 0; text-align: center }
+  html.print-plan .foot { display: none }
 
   /* A4 hoch: Tabellen ohne Scrollbegrenzung, Kopf je Seite wiederholt */
   html.print-a4 .scroll, html.print-a4 .grid-tt { overflow: visible; max-height: none }

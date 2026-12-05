@@ -23,6 +23,7 @@
   const normName = (s) => String(s).replace(/\s+/g, " ").trim();
   const hrefLine = (id) => "#linie-" + encodeURIComponent(id);
   const hrefStop = (k) => "#halt-" + encodeURIComponent(k);
+  const hrefAushang = (k, id) => "#aushang-" + encodeURIComponent(k) + "-" + encodeURIComponent(id);
   const timeOf = (m) => (m == null ? "–" : hhmm(m));
   const spanText = (a, b) => hhmm(a) + "–" + hhmm(b) + (b >= 1440 ? " (+1)" : "");
   const today = () => ymd(new Date());
@@ -40,9 +41,12 @@
     halt: null, line: null,
   };
 
-  async function getJson(path) {
+  // Alle Daten eines Baus gehören zusammen: meta.json kommt immer frisch, alles andere mit der Bauzeit
+  // als Cache-Schlüssel, damit nach dem täglichen Neubau keine alten und neuen Dateien gemischt werden.
+  async function getJson(path, fresh = false) {
     let r;
-    try { r = await fetch(path); } catch (e) { throw new Error(`${path}: Netzwerkfehler`); }
+    const url = fresh ? path : (S.meta ? `${path}?v=${encodeURIComponent(S.meta.built)}` : path);
+    try { r = await fetch(url, fresh ? { cache: "no-cache" } : undefined); } catch (e) { throw new Error(`${path}: Netzwerkfehler`); }
     if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
     try { return await r.json(); } catch (e) { throw new Error(`${path}: ungültiges JSON`); }
   }
@@ -190,7 +194,7 @@
   function loadError(e) { return `<p class="err">Daten konnten nicht geladen werden: ${esc(e.message)}</p><p><a class="btn" href="#plan">Zum Netzplan</a></p>`; }
 
   // ---------- Ansichten, Reiter, Druckmodus ----------
-  const VIEWS = ["state", "plan", "nachtplan", "linien", "linie", "halt", "karte"];
+  const VIEWS = ["state", "plan", "nachtplan", "linien", "linie", "halt", "aushang", "karte"];
   const TAB_OF = { plan: "plan", nachtplan: "nachtplan", linien: "linien", linie: "linien", karte: "karte" };
   function showView(name) {
     S.view = name;
@@ -205,9 +209,15 @@
     const root = document.documentElement;
     root.classList.toggle("print-plan", plan);
     root.classList.toggle("print-a4", !plan);
+    let land = false;
+    if (plan) {
+      const pv = S.planViews && S.planViews[S.view === "plan" ? "day" : "night"];
+      if (pv) pv.preparePrint();
+      land = !!$(`#v-${S.view} .plan-page.land`);
+    }
     let st = $("#page-rule");
     if (!st) { st = document.createElement("style"); st.id = "page-rule"; document.head.appendChild(st); }
-    st.textContent = plan ? "@page { size: A3 portrait; margin: 8mm }" : "@page { size: A4 portrait; margin: 12mm }";
+    st.textContent = plan ? `@page { size: A3 ${land ? "landscape" : "portrait"}; margin: 8mm }` : "@page { size: A4 portrait; margin: 12mm }";
   }
 
   // ---------- Tageswahl ----------
@@ -282,9 +292,13 @@
       `<div class="plan-stage"></div><div class="plan-msg">Plan wird geladen…</div>` +
       `<div class="plan-ctl no-print"><button type="button" class="btn" data-z="in" aria-label="Vergrößern">+</button>` +
       `<button type="button" class="btn" data-z="out" aria-label="Verkleinern">−</button>` +
-      `<button type="button" class="btn" data-z="fit">Einpassen</button></div></div>` +
+      `<button type="button" class="btn" data-z="center">Innenstadt</button>` +
+      `<button type="button" class="btn" data-z="fit">Ganzes Netz</button></div></div>` +
       `<aside class="plan-panel card no-print" hidden aria-live="polite"></aside></div>` +
-      `<p class="print-only print-caption" data-caption></p>`;
+      `<div class="plan-legend no-print" aria-label="Linien hervorheben"></div>` +
+      `<div class="controls plan-print-ctl no-print"><div class="field">Drucken als<div data-printmode></div></div>` +
+      `<p class="note">Drucken über den Knopf oben rechts oder Strg/⌘+P.</p></div>` +
+      `<div class="plan-print print-only"></div>`;
     const box = $(".plan-box", sec), stage = $(".plan-stage", sec), msg = $(".plan-msg", sec);
     const panel = $(".plan-panel", sec);
     const st = { k: 1, x: 0, y: 0, w: 1, h: 1, fit: 1, touched: false };
@@ -298,7 +312,17 @@
       if (!r.width || !r.height) return;
       st.fit = Math.min(r.width / st.w, r.height / st.h) * 0.98;
       st.k = st.fit; st.x = (r.width - st.w * st.k) / 2; st.y = (r.height - st.h * st.k) / 2;
-      st.touched = false; apply();
+      st.touched = false; st.mode = "fit"; apply();
+    };
+    // Startansicht: Innenstadt um „Alter Markt“, etwa ein Drittel der Planbreite sichtbar
+    const showCenter = () => {
+      const r = box.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const ref = labels.find((l) => l.name === "Alter Markt");
+      const b = ref ? ref.t.getBBox() : { x: st.w / 2, y: st.h / 2, width: 0, height: 0 };
+      st.k = clampK(r.width / (st.w * 0.36));
+      st.x = r.width / 2 - (b.x + b.width / 2) * st.k; st.y = r.height / 2 - (b.y + b.height / 2) * st.k;
+      st.touched = false; st.mode = "center"; apply();
     };
     const zoomAt = (cx, cy, factor) => {
       const k = clampK(st.k * factor), f = k / st.k;
@@ -308,7 +332,8 @@
 
     $(".plan-ctl", sec).addEventListener("click", (e) => {
       const b = e.target.closest("[data-z]"); if (!b) return;
-      if (b.dataset.z === "in") zoomCenter(1.4); else if (b.dataset.z === "out") zoomCenter(1 / 1.4); else fit();
+      if (b.dataset.z === "in") zoomCenter(1.4); else if (b.dataset.z === "out") zoomCenter(1 / 1.4);
+      else if (b.dataset.z === "center") showCenter(); else fit();
     });
     box.addEventListener("wheel", (e) => {
       if (!loaded) return;
@@ -436,18 +461,90 @@
     }
     panel.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) { panel.hidden = true; current = null; } });
 
-    new ResizeObserver(() => { if (loaded && !st.touched) fit(); }).observe(box);
+    const refit = () => { if (st.mode === "center") showCenter(); else fit(); };
+    new ResizeObserver(() => { if (loaded && !st.touched) refit(); }).observe(box);
+
+    // Legende: Linie anklicken hebt sie hervor, die übrigen werden abgeblendet.
+    // LOOM benennt Linien nur als line-<n>; zugeordnet wird über die (eindeutige) Linienfarbe.
+    let lineOf = new Map(), hl = null;
+    function buildLegend(svg) {
+      const byColor = new Map(S.lines.map((l) => [String(l.color).toLowerCase(), l]));
+      lineOf = new Map();
+      for (const pl of svg.querySelectorAll("polyline[class*='line-']")) {
+        const cls = [...pl.classList].find((c) => /^line-\d+$/.test(c));
+        const m = /stroke:\s*(#[0-9a-f]{6})/i.exec(pl.getAttribute("style") || "");
+        if (cls && m && !lineOf.has(cls) && byColor.has(m[1].toLowerCase())) lineOf.set(cls, byColor.get(m[1].toLowerCase()));
+      }
+      const ids = [...new Set([...lineOf.values()].map((l) => l.id))]
+        .sort((a, b) => a.localeCompare(b, "de", { numeric: true }));
+      $(".plan-legend", sec).innerHTML = ids.map((id) => badge(S.byId[id], "button",
+        `type="button" data-l="${esc(id)}" aria-pressed="false" title="Linie ${esc(id)} hervorheben"`)).join("");
+    }
+    $(".plan-legend", sec).addEventListener("click", (e) => {
+      const b = e.target.closest("[data-l]"); if (!b) return;
+      hl = hl === b.dataset.l ? null : b.dataset.l;
+      $$("[data-l]", $(".plan-legend", sec)).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.l === hl)));
+      const svg = $("svg", stage);
+      svg.classList.toggle("has-hl", !!hl);
+      for (const [cls, l] of lineOf) for (const el of svg.getElementsByClassName(cls)) el.classList.toggle("hl", l.id === hl);
+    });
+
+    // Druck: ganzes Netz auf 2×2 Seiten, auf einer Seite, oder der sichtbare Ausschnitt (je A3)
+    const PRINT_MODES = [
+      { label: "Ganzes Netz, 6 Seiten A3 quer (gut lesbar)", v: "tiles" },
+      { label: "Ganzes Netz, 1 Seite A3 (Übersicht)", v: "one" },
+      { label: "Sichtbarer Ausschnitt, 1 Seite A3", v: "view" },
+    ];
+    let printMode = "tiles";
+    makeSelect($("[data-printmode]", sec), PRINT_MODES, 0, (i) => { printMode = PRINT_MODES[i].v; }, "Drucken als");
+    function preparePrint() {
+      const out = $(".plan-print", sec);
+      const svg = $("svg", stage);
+      if (!svg || !loaded) { out.innerHTML = ""; return; }
+      const r = box.getBoundingClientRect();
+      let parts;
+      if (printMode === "one") parts = [[0, 0, st.w, st.h, ""]];
+      else if (printMode === "view") parts = [[-st.x / st.k, -st.y / st.k, r.width / st.k, r.height / st.k, "Ausschnitt"]];
+      else {
+        // 2 Spalten × 3 Zeilen, je A3 quer; Teile überlappen, damit Namen an den Kanten ganz auf eine Seite kommen
+        const cols = 2, rows = 3, ov = 0.06, w = st.w / cols, h = st.h / rows;
+        const rowName = ["oben", "Mitte", "unten"], colName = ["links", "rechts"];
+        parts = [];
+        for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
+          const x0 = Math.max(0, cx * w - w * ov), y0 = Math.max(0, cy * h - h * ov);
+          const x1 = Math.min(st.w, (cx + 1) * w + w * ov), y1 = Math.min(st.h, (cy + 1) * h + h * ov);
+          parts.push([x0, y0, x1 - x0, y1 - y0, `Teil ${parts.length + 1} von ${cols * rows} (${rowName[cy]} ${colName[cx]})`]);
+        }
+      }
+      const base = `Netzplan Magdeburg (inoffiziell, ohne Gewähr) · ${title} · Datenstand ${validText()} · Fahrplan: DELFI e.V. (CC BY 4.0) · Plan: LOOM (Uni Freiburg) · Version ${S.meta.version}`;
+      out.innerHTML = "";
+      parts.forEach(([x, y, w, h, label], n) => {
+        const c = svg.cloneNode(true);
+        // eigene ids je Kopie, sonst zeigen die Beschriftungen auf die Pfade des Bildschirmplans
+        for (const el of c.querySelectorAll("[id]")) el.id = el.id + "-p" + n;
+        for (const el of c.querySelectorAll("textPath")) {
+          for (const a of ["href", "xlink:href"]) {
+            const v = el.getAttribute(a);
+            if (v && v.startsWith("#")) el.setAttribute(a, v + "-p" + n);
+          }
+        }
+        c.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+        c.setAttribute("width", "100%"); c.setAttribute("height", "100%");
+        c.setAttribute("preserveAspectRatio", "xMidYMid meet");
+        c.classList.toggle("has-hl", false);
+        const page = document.createElement("div");
+        page.className = "plan-page " + (w > h * 1.1 ? "land" : "port");
+        page.appendChild(c);
+        page.insertAdjacentHTML("beforeend", `<p class="print-caption">${esc(base)}${label ? " · " + esc(label) : ""}</p>`);
+        out.appendChild(page);
+      });
+    }
 
     function setMsg(html) { msg.hidden = !html; msg.innerHTML = html || ""; }
-    const caption = () => {
-      const m = S.meta;
-      $("[data-caption]", sec).textContent = `Netzplan Magdeburg (inoffiziell) · ${title} · Datenstand ${validText()} · Version ${m.version}`;
-    };
 
     return {
       async ensure() {
-        caption();
-        if (loaded) { if (!st.touched) fit(); return; }
+        if (loaded) { if (!st.touched) refit(); return; }
         if (loading) return;
         if (S.meta.plans && S.meta.plans[kind] === false) {
           setMsg(`Der ${title === "Tagesnetz" ? "Tagesplan" : "Nachtplan"} liegt in dieser Ausgabe nicht vor.`);
@@ -455,19 +552,20 @@
         }
         loading = true; setMsg("Plan wird geladen…");
         try {
-          const { svg } = await loadPlan(stage, kind, "");
+          const { svg } = await loadPlan(stage, kind, "", S.meta.built);
           const vb = svg.viewBox && svg.viewBox.baseVal;
           st.w = (vb && vb.width) || parseFloat(svg.getAttribute("width")) || 1000;
           st.h = (vb && vb.height) || parseFloat(svg.getAttribute("height")) || 1000;
           svg.setAttribute("width", st.w); svg.setAttribute("height", st.h);
           stage.style.width = st.w + "px"; stage.style.height = st.h + "px";
           labels = $$("text.station-label", svg).map((t) => ({ t, name: normName(t.textContent) }));
-          loaded = true; setMsg(""); fit();
+          loaded = true; setMsg(""); buildLegend(svg); showCenter();
         } catch (e) {
           setMsg(`<span class="err">Plan konnte nicht geladen werden: data/plan-${esc(kind)}.svg (${esc(e.message)})</span>`);
         } finally { loading = false; }
       },
       rerenderPanel() { if (current && !panel.hidden) renderPanel(); },
+      preparePrint,
     };
   }
 
@@ -485,6 +583,8 @@
     v.innerHTML =
       `<h2>${esc(st.n)}</h2>` +
       `<div class="chips">${lines.map((l) => badge(l, "a", `href="${hrefLine(l.id)}" title="Linie ${esc(l.id)}"`)).join("")}</div>` +
+      `<div class="card aushang-links no-print"><h3>Aushangfahrpläne</h3><p class="note">Alle Abfahrten je Linie und Richtung, Stunde für Stunde, zum Ansehen und Drucken.</p>` +
+      `<div class="chips">${lines.map((l) => `<a class="btn" href="${hrefAushang(key, l.id)}">${badge(l)} Fahrplan</a>`).join("")}</div></div>` +
       `<div class="controls no-print"><div class="field">Fahrplantag<div id="halt-day"></div></div>` +
       `<label class="field">Abfahrt ab<input type="time" class="input" id="halt-time"></label></div>` +
       `<p class="note" id="halt-ctx"></p><div id="halt-out"><p>Abfahrten werden geladen…</p></div>`;
@@ -513,6 +613,33 @@
       return;
     }
     if (token === S.token) render();
+  }
+
+  // ---------- Aushangfahrplan ----------
+  async function showAushang(key, id, token) {
+    const st = S.stations[key], l = S.byId[id];
+    if (!st) return showUnknown(`Haltestelle „${key}“ ist nicht bekannt.`);
+    if (!l) return showUnknown(`Linie „${id}“ ist nicht bekannt.`);
+    const v = $("#v-aushang");
+    const others = S.lines.filter((x) => (st.lines || []).includes(x.id) && x.id !== id);
+    v.innerHTML =
+      `<p class="crumbs no-print"><a href="${hrefStop(key)}">← ${esc(st.n)}</a> · <a href="${hrefLine(id)}">Linie ${esc(id)}</a></p>` +
+      `<h2 class="no-print">Fahrplan ${badge(l)} ${esc(st.n)}</h2>` +
+      (others.length ? `<div class="chips no-print">Weitere Linien hier: ${others.map((x) => badge(x, "a", `href="${hrefAushang(key, x.id)}" title="Fahrplan Linie ${esc(x.id)}"`)).join("")}</div>` : "") +
+      `<div id="aushang-out"><p>Fahrplan wird geladen…</p></div>`;
+    showView("aushang");
+    let lf;
+    try { lf = await getLine(id); } catch (e) {
+      if (token === S.token) $("#aushang-out").innerHTML = loadError(e);
+      return;
+    }
+    if (token !== S.token) return;
+    const rd = S.meta.ref_dates || {};
+    const dirs = Aushang.build(lf, key, S.services, rd, !!l.night);
+    const valid = `Stichtage ${["wk", "sa", "su"].filter((d) => rd[d]).map((d) => fmtDM(rd[d])).join(", ")}, Fahrplan gültig ${validText()}, Version ${S.meta.version}`;
+    $("#aushang-out").innerHTML = dirs.length
+      ? dirs.map((d) => Aushang.html(l, key, d, S.stations, { valid, stopHref: (k) => hrefAushang(k, id) })).join("")
+      : `<p>Linie ${esc(id)} fährt an dieser Haltestelle nur an oder endet hier.</p>`;
   }
 
   // ---------- Linienübersicht ----------
@@ -598,7 +725,11 @@
       }
       $("#line-out").innerHTML =
         `<div class="scroll grid-tt screen-only">${gridHtml("tt", pat, trips, 0, trips.length)}</div>` +
-        `<div class="print-only tt-chunks">${chunks}</div>`;
+        `<div class="print-only tt-chunks">${chunks}</div>` +
+        `<div class="card aushang-links no-print"><h3>Aushangfahrpläne dieser Linie</h3>` +
+        `<p class="note">Abfahrten an einer Haltestelle, Stunde für Stunde, für Montag–Freitag, Samstag und Sonntag.</p><div class="stop-links">` +
+        pat.slice(0, -1).filter((s) => S.stations[s]).map((s) => `<a href="${hrefAushang(s, id)}">${esc(S.stations[s].n)}</a>`).join("") +
+        `</div></div>`;
     };
     const patItems = order.map((i) => ({
       label: `→ ${lf.heads[i] || "?"} · ${lf.patterns[i].length} Halte · ${counts[i]} Fahrten`, i,
@@ -693,6 +824,11 @@
       const k = h.slice(5);
       document.title = `${S.stations[k] ? S.stations[k].n : "Haltestelle"} – ${base}`;
       await showHalt(k, token);
+    } else if (h.startsWith("aushang-")) {
+      const m = /^aushang-([^-]+)-(.+)$/.exec(h);
+      const k = m ? m[1] : "", id = m ? m[2] : "";
+      document.title = `Fahrplan ${id} ${S.stations[k] ? S.stations[k].n : ""} – ${base}`;
+      await showAushang(k, id, token);
     } else if (h === "karte") {
       document.title = `Karte – ${base}`;
       await showMap();
@@ -707,8 +843,9 @@
     $("#print-btn").addEventListener("click", () => { applyPrintMode(); window.print(); });
     window.addEventListener("beforeprint", applyPrintMode);
     try {
-      const [meta, lines, stations, services] = await Promise.all(["meta", "lines", "stations", "services"].map((n) => getJson(`data/${n}.json`)));
-      S.meta = meta; S.lines = lines; S.stations = stations; S.services = services;
+      S.meta = await getJson("data/meta.json", true);
+      const [lines, stations, services] = await Promise.all(["lines", "stations", "services"].map((n) => getJson(`data/${n}.json`)));
+      S.lines = lines; S.stations = stations; S.services = services;
     } catch (e) {
       showState(loadError(e)); return;
     }

@@ -42,8 +42,9 @@ function fixLabels(svg) {
   return left;
 }
 
-async function loadPlan(container, kind, base = "") {
-  const r = await fetch(`${base}data/plan-${kind}.svg`);
+// stamp: Bauzeit aus meta.json; haengt am Abruf, damit nach jedem Neubau nicht der alte Plan aus dem Cache kommt
+async function loadPlan(container, kind, base = "", stamp = "") {
+  const r = await fetch(`${base}data/plan-${kind}.svg${stamp ? "?v=" + encodeURIComponent(stamp) : ""}`);
   if (!r.ok) throw new Error(`Plan ${kind}: HTTP ${r.status}`);
   const t = await r.text();
   container.innerHTML = t.slice(t.indexOf("<svg"));

@@ -18,6 +18,7 @@ import collections
 import csv
 import datetime as dt
 import io
+import math
 import json
 import os
 import shutil
@@ -267,6 +268,27 @@ def _parse_overpass(data, refs):
     return dict(by_line), {w: ways[w] for w in used}
 
 
+# Plan: Die dichte Innenstadt wird vor LOOM gedehnt, damit dort Namen in lesbarer Groesse Platz haben.
+PLAN_CENTER = (52.13155, 11.63667)  # Alter Markt
+PLAN_SPREAD = 0.5                   # r' = R * (r/R)^p; 1 = unverzerrt, kleiner = Mitte staerker gedehnt
+PLAN_STATION_TEXT = 100             # transitmap --station-label-textsize (Vorgabe 60)
+PLAN_LINE_TEXT = 66                 # transitmap --line-label-textsize (Vorgabe 40)
+
+
+def spread_center(points, center=PLAN_CENTER, p=PLAN_SPREAD):
+    """Radiale Verzerrung um center: der aeusserste Punkt bleibt, die Mitte wird gedehnt."""
+    kx = math.cos(math.radians(center[0])) * 111.32
+    ky = 110.57
+    xy = {k: ((lon - center[1]) * kx, (lat - center[0]) * ky) for k, (lat, lon) in points.items()}
+    R = max((math.hypot(x, y) for x, y in xy.values()), default=0) or 1
+    out = {}
+    for k, (x, y) in xy.items():
+        d = math.hypot(x, y)
+        f = R * (d / R) ** p / d if d > 0 else 1
+        out[k] = (center[0] + y * f / ky, center[1] + x * f / kx)
+    return out
+
+
 def write_loom_gtfs(out_dir, kind, routes, trips, st, station_of, stations, services, window, colors):
     """Kleiner GTFS-Ordner fuer LOOM: nur Tages- oder nur Nachtlinien, Steige durch ihre
     Station ersetzt (sonst zeichnet LOOM weit auseinanderliegende Steige doppelt)."""
@@ -315,8 +337,9 @@ def write_loom_gtfs(out_dir, kind, routes, trips, st, station_of, stations, serv
     stale = [n for n in short if not n.startswith("_") and n not in names]
     if stale:
         log("WARNUNG: plan-short-names.json nennt unbekannte Haltestellen:", stale)
+    pos = spread_center({k: (stations[k]["lat"], stations[k]["lon"]) for k in used})
     w("stops.txt", ["stop_id", "stop_name", "stop_lat", "stop_lon"],
-      [[k, short.get(stations[k]["n"], stations[k]["n"]), stations[k]["lat"], stations[k]["lon"]] for k in sorted(used)])
+      [[k, short.get(stations[k]["n"], stations[k]["n"]), "%.6f" % pos[k][0], "%.6f" % pos[k][1]] for k in sorted(used)])
     sids = {t["service_id"] for t in tr}
     w("calendar_dates.txt", ["service_id", "date", "exception_type"],
       [[sid, d.strftime("%Y%m%d"), 1] for sid in sorted(sids) for d in sorted(services[sid] & window)])
@@ -329,7 +352,8 @@ def run_loom(gtfs_dir, svg_path, loom_bin):
     b = lambda n: os.path.join(loom_bin, n)
     steps = [[b("gtfs2graph"), "-m", "tram,bus", gtfs_dir], [b("topo")], [b("loom")],
              [b("octi"), "-g", "75%"],  # ohne -g fuehrte octi Linie 56 als Achteck um das Netz
-             [b("transitmap"), "-l", "--line-width", "14", "--line-spacing", "4"]]
+             [b("transitmap"), "-l", "--line-width", "14", "--line-spacing", "4",
+              "--station-label-textsize", str(PLAN_STATION_TEXT), "--line-label-textsize", str(PLAN_LINE_TEXT)]]
     data = None
     for cmd in steps:
         p = subprocess.run(cmd, input=data, capture_output=True, timeout=900)
